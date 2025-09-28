@@ -15,3 +15,13 @@
 ## Cómo ejecutar tests
 ```bash
 pytest tests/test_lab.py tests/test_lab_auth.py -v
+
+## Requisitos
+- Python 3.10+
+- FastAPI
+- SQLAlchemy
+- Pytest
+- Redis (opcional, para prácticas Tipo C)
+
+pip install -r requirements.txt
+

@@ -1,24 +1,24 @@
-# tests/test_lab_auth.py
+# tests/test_tipo_b_auth.py
 import pytest
 from fastapi import status
 
-class TestLabAuth:
-    """Tests de autenticación para dominio Laboratorio"""
+class TestTipoBAuth:
+    """Tests de autenticación para dominio Tipo B"""
 
-    def test_lab_registro_tecnico(self, client):
+    def test_tipo_b_registro_usuario(self, client):
         usuario = {
-            "email": "tecnico@lab.com",
+            "email": "usuario@tipo_b.com",
             "password": "Password123!",
-            "rol": "tecnico"
+            "rol": "usuario"
         }
-        response = client.post("/registro-tecnico/", json=usuario)
+        response = client.post("/registro-usuario/", json=usuario)
         assert response.status_code == status.HTTP_201_CREATED
         data = response.json()
         assert data["msg"] == "Usuario creado"
 
-    def test_lab_login_tecnico(self, client):
+    def test_tipo_b_login_usuario(self, client):
         login_data = {
-            "username": "tecnico@lab.com",
+            "username": "usuario@tipo_b.com",
             "password": "Password123!"
         }
         response = client.post("/token", data=login_data)
@@ -27,9 +27,9 @@ class TestLabAuth:
         assert "access_token" in data
         assert data["token_type"] == "bearer"
 
-    def test_lab_acceso_endpoint_protegido(self, client):
+    def test_tipo_b_acceso_endpoint_protegido(self, client):
         login_data = {
-            "username": "tecnico@lab.com",
+            "username": "usuario@tipo_b.com",
             "password": "Password123!"
         }
         login_resp = client.post("/token", data=login_data)

@@ -1,12 +1,12 @@
 from sqlalchemy import create_engine
-from sqlalchemy.orm import declarative_base
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import declarative_base, sessionmaker
 
-# Motor de base de datos en memoria para pruebas (SQLite)
-SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
+# Base de datos persistente en un archivo SQLite
+SQLALCHEMY_DATABASE_URL = "sqlite:///./tecnomatch.db"
 
 engine = create_engine(
-    SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False}
+    SQLALCHEMY_DATABASE_URL,
+    connect_args={"check_same_thread": False}  # Necesario para SQLite
 )
 
 # Sesión local para interactuar con la base de datos

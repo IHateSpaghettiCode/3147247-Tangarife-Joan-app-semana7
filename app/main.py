@@ -1,91 +1,194 @@
-#app/main.py
-from fastapi import FastAPI, HTTPException, status, Depends
-from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
-from typing import List, Optional
-from pydantic import BaseModel, Field
-from datetime import datetime
+"""
+API Optimizada Genérica - Tipo B (Academia Musical Armonía)
+FICHA 3147247 - Semana 7: Optimización y Performance
 
-app = FastAPI()
+FastAPI application with Redis caching, database optimization,
+rate limiting middleware, and monitoring/profiling.
+"""
 
-# --- Muestras ---
-class MuestraCreate(BaseModel):
-    codigo_muestra: str = Field(..., min_length=1)
-    tipo_analisis: str
-    fecha_toma: datetime
-    paciente_id: str
-    urgente: bool
-    observaciones: Optional[str] = ""
+from fastapi import FastAPI, Request, Response, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
+import time
+import asyncio
+from contextlib import asynccontextmanager
 
-class Muestra(MuestraCreate):
-    id: int
+# Database imports
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.orm import sessionmaker
+import aiosqlite
 
-db_muestras: List[Muestra] = []
+# Cache y middleware
+from app.cache.redis_config import redis_manager
+from app.middleware.cache_middleware import CacheMiddleware
+from app.middleware.tipo_b_rate_limiter import TipoBRateLimitMiddleware
+from app.middleware.performance_logger import PerformanceLoggingMiddleware
+
+# Monitoring y dashboard
+from app.monitoring.metrics_collector import metrics_collector, MetricsMiddleware
+from app.monitoring.alerts import alert_manager
+from app.monitoring.dashboard import dashboard_router
+# from app.routers.optimized_routes import router as optimized_router
+
+# Lifespan event handler
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Handle application startup and shutdown events"""
+    # Startup
+    print("🚀 Starting API Optimizada Genérica - Tipo B")
+
+    # Initialize Redis (optional - will work without it)
+    try:
+        await redis_manager.connect()
+        print("✅ Redis connected successfully")
+    except Exception as e:
+        print(f"⚠️  Redis not available: {e}")
+        print("ℹ️  Application will run with limited caching capabilities")
+
+    # Start alert monitoring
+    asyncio.create_task(alert_manager.start_monitoring())
+
+    # Initialize dashboard data
+    from app.monitoring.dashboard import initialize_dashboard_data
+    await initialize_dashboard_data()
+
+    yield
+
+    # Shutdown
+    print("🛑 Shutting down API Optimizada Genérica")
+
+    # Close Redis connection (if available)
+    try:
+        await redis_manager.disconnect()
+    except:
+        pass
+
+# Create FastAPI app
+app = FastAPI(
+    title="API Optimizada Genérica - Tipo B",
+    description="API optimizada para Academia Musical Armonía con Redis caching, optimización de DB, rate limiting y monitoreo",
+    version="1.0.0",
+    lifespan=lifespan
+)
+
+# CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Configure appropriately for production
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Add cache middleware
+app.add_middleware(CacheMiddleware, cache_enabled=True)
+
+# Add rate limiting middleware
+app.add_middleware(TipoBRateLimitMiddleware)
+
+# Add performance logging middleware
+app.add_middleware(PerformanceLoggingMiddleware, log_level="INFO")
+
+# Add metrics middleware
+app.add_middleware(MetricsMiddleware, metrics_collector=metrics_collector)
+
+# Include dashboard router
+app.include_router(dashboard_router, prefix="/api", tags=["dashboard"])
+
+# Include routers (will be uncommented as implemented)
+# app.include_router(optimized_router, prefix="/api/v1", tags=["optimized"])
+
+@app.get("/")
+async def root():
+    """Root endpoint"""
+    return {
+        "message": "API Optimizada Genérica - Tipo B (Academia Musical Armonía)",
+        "version": "1.0.0",
+        "tipo": "B - Servicios Académicos",
+        "entidad_principal": "Estudiante",
+        "practicas_implementadas": [
+            "Redis Caching ✅",
+            "Optimización de Base de Datos",
+            "Middleware Rate Limiting",
+            "Monitoring y Profiling"
+        ]
+    }
+
+@app.get("/health")
+async def health_check():
+    """Health check endpoint"""
+    redis_status = "connected" if redis_manager.redis else "disconnected"
+    return {
+        "status": "healthy",
+        "timestamp": time.time(),
+        "tipo": "B",
+        "servicio": "Academia Musical Armonía",
+        "redis_status": redis_status
+    }
+
+# Metrics endpoint
+@app.get("/metrics")
+async def metrics():
+    """Prometheus metrics endpoint"""
+    return PlainTextResponse(
+        content=metrics_collector.get_metrics(),
+        media_type="text/plain; version=0.0.4; charset=utf-8"
+    )
+
+# Dashboard endpoint (redirect to full dashboard)
+@app.get("/dashboard")
+async def dashboard_redirect():
+    """Redirect to full dashboard"""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url="/api/dashboard/")
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(
+        "app.main:app",
+        host="0.0.0.0",
+        port=8000,
+        reload=True,
+        log_level="info"
+    )
+
+db_items = []
 current_id = 1
 
-# Cambia la función create para usar MuestraCreate como input y devolver Muestra:
+from fastapi import HTTPException
+from pydantic import BaseModel
 
-@app.post("/muestras/", response_model=Muestra, status_code=status.HTTP_201_CREATED)
-async def create_muestra(muestra: MuestraCreate):
+class ItemTipoB(BaseModel):
+    codigo_item: str
+    tipo_analisis: str
+    fecha_toma: str
+    paciente_id: str
+    urgente: bool = False
+    observaciones: str = ""
+
+@app.post("/items/", status_code=201)
+async def create_item(item: ItemTipoB):
     global current_id
-    if muestra.urgente and (not muestra.observaciones or muestra.observaciones.strip() == ""):
-        raise HTTPException(status_code=422, detail="Observaciones requeridas si es urgente")
-
-    if any(m.codigo_muestra == muestra.codigo_muestra for m in db_muestras):
-        raise HTTPException(status_code=400, detail="codigo_muestra debe ser único")
-
-    muestra_nueva = Muestra(id=current_id, **muestra.model_dump())
+    if not item.codigo_item:
+        raise HTTPException(status_code=422, detail="codigo_item vacío")
+    if item.urgente and not item.observaciones:
+        raise HTTPException(status_code=422, detail="observaciones requeridas para urgente")
+    for existing in db_items:
+        if existing["codigo_item"] == item.codigo_item:
+            raise HTTPException(status_code=400, detail="codigo_item ya existe")
+    item_dict = item.dict()
+    item_dict["id"] = current_id
     current_id += 1
-    db_muestras.append(muestra_nueva)
-    return muestra_nueva
+    db_items.append(item_dict)
+    return item_dict
 
-@app.get("/muestras/", response_model=List[Muestra])
-async def listar_muestras():
-    return db_muestras
+@app.get("/items/")
+async def list_items():
+    return db_items
 
-@app.get("/muestras/{muestra_id}", response_model=Muestra)
-async def get_muestra(muestra_id: int):
-    for muestra in db_muestras:
-        if muestra.id == muestra_id:
-            return muestra
-    raise HTTPException(status_code=404, detail="Muestra no encontrada")
-
-
-# --- Usuarios y autenticación ---
-
-class Usuario(BaseModel):
-    email: str
-    password: str  # en un caso real debería estar hasheada
-    rol: str  # ej: "tecnico"
-
-db_usuarios = {}
-
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
-
-def fake_hash_password(password: str):
-    return "hashed_" + password
-
-@app.post("/registro-tecnico/", status_code=status.HTTP_201_CREATED)
-async def registro_tecnico(usuario: Usuario):
-    if usuario.email in db_usuarios:
-        raise HTTPException(status_code=400, detail="Usuario ya existe")
-    # Guardar usuario (password sin hashear para tests)
-    db_usuarios[usuario.email] = usuario
-    return {"msg": "Usuario creado"}
-
-@app.post("/token")
-async def login(form_data: OAuth2PasswordRequestForm = Depends()):
-    user = db_usuarios.get(form_data.username)
-    if not user or user.password != form_data.password:
-        raise HTTPException(status_code=400, detail="Credenciales inválidas")
-    # Token ficticio solo para pruebas
-    return {"access_token": user.email, "token_type": "bearer"}
-
-def get_current_user(token: str = Depends(oauth2_scheme)):
-    user = db_usuarios.get(token)
-    if not user:
-        raise HTTPException(status_code=401, detail="Token inválido")
-    return user
-
-@app.get("/endpoint-protegido")
-async def endpoint_protegido(user: Usuario = Depends(get_current_user)):
-    return {"msg": f"Hola, {user.email} - Acceso autorizado"}
+@app.get("/items/{item_id}")
+async def get_item(item_id: int):
+    for item in db_items:
+        if item["id"] == item_id:
+            return item
+    raise HTTPException(status_code=404, detail="Item no encontrado")
